@@ -5,15 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from scripts.localdb import migrate, start_for_tests
+from scripts.localdb import database_url, migrate, start_for_tests
 
 BACKEND = Path(__file__).resolve().parents[1]
 DATABASE = os.environ.get("TEST_DATABASE", "cahq_test")  # cada proceso en paralelo usa la suya
 _server = start_for_tests(BACKEND)
-_port = _server.get_uri().rsplit(":", 1)[1].split("/")[0]
 os.environ.update(
     APP_ENV="test",
-    DATABASE_URL=f"postgresql+asyncpg://postgres:@127.0.0.1:{_port}/{DATABASE}",
+    DATABASE_URL=database_url(_server, DATABASE),
     QUEUE_BACKEND="inline",
     BUS_BACKEND="memory",
     STORAGE_BACKEND="local",

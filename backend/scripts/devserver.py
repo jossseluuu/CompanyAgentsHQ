@@ -5,17 +5,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from localdb import start
+from localdb import database_url, start
 
 BACKEND = Path(__file__).resolve().parents[1]
 database = os.environ.get("DEV_DATABASE", "companyagentshq")
 server = start(BACKEND / ".local" / "pgdata")
 if database not in server.psql("select datname from pg_database;").split():
     server.psql(f"create database {database};")
-port = server.get_uri().rsplit(":", 1)[1].split("/")[0]
 env = {
     **os.environ,
-    "DATABASE_URL": f"postgresql+asyncpg://postgres:@127.0.0.1:{port}/{database}",
+    "DATABASE_URL": database_url(server, database),
     "QUEUE_BACKEND": "inline",
     "BUS_BACKEND": "memory",
     "STORAGE_BACKEND": "local",

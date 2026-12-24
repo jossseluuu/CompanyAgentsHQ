@@ -41,6 +41,11 @@ def start(data: Path) -> Any:
             time.sleep(RETRY_SECONDS)
 
 
+def database_url(server: Any, database: str) -> str:
+    """En Windows pgserver escucha en un puerto; en Linux y macOS, en un socket Unix y su dirección no lleva puerto."""
+    return str(server.get_uri(database=database)).replace("postgresql://", "postgresql+asyncpg://", 1)
+
+
 def migrate(database_url: str) -> None:
     env = {**os.environ, "DATABASE_URL": database_url}
     subprocess.run(

@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from localdb import migrate, start_for_tests
+from localdb import database_url, migrate, start_for_tests
 
 BACKEND = Path(__file__).resolve().parents[1]
 WORKERS = int(os.environ.get("TEST_WORKERS", "5"))
@@ -35,10 +35,9 @@ def run(job: tuple[int, list[Path]]) -> tuple[int, str, float]:
 
 def main() -> int:
     server = start_for_tests(BACKEND)
-    port = server.get_uri().rsplit(":", 1)[1].split("/")[0]
     server.psql(f"drop database if exists {TEMPLATE} with (force);")
     server.psql(f"create database {TEMPLATE};")
-    migrate(f"postgresql+asyncpg://postgres:@127.0.0.1:{port}/{TEMPLATE}")
+    migrate(database_url(server, TEMPLATE))
     groups = split(list((BACKEND / "tests").glob("test_*.py")))
     with ThreadPoolExecutor(len(groups)) as pool:
         results = list(pool.map(run, enumerate(groups)))
