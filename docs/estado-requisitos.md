@@ -80,7 +80,7 @@ Plano editable, muebles con tamaño y estética, traslado de puestos, página Eq
 | COS-06 | Implementado; sin probar con la API real |
 | COS-07 | Sin medir (D): no hay clave de API |
 | SEG-01 a 06 | Hecho. SEG-03: en local, cookie Secure desactivada por HTTP |
-| SEG-09 | **Falla en CI** (7 de noviembre de 2026): `gitleaks` y `pip-audit` |
+| SEG-09 | `gitleaks` pasa en GitHub (`0db19d8`). `pip-audit` y `npm audit` (altas y críticas) salen limpios en local el 24 de diciembre de 2026; falta verlo en GitHub. Quedan 6 avisos moderados de npm, solo en herramientas de pruebas |
 | SEG-08, 10 | Sin hacer (D) |
 | TRA-01 a 04, 06 | Hecho. TRA-02 incluye disparador en la base de datos; la única excepción es eliminar la empresa ([ADR 0010](decisiones/0010-eliminar-empresa.md)) |
 | TRA-05 | Sin borrado automático: se conserva todo (D) |
@@ -92,7 +92,7 @@ Plano editable, muebles con tamaño y estética, traslado de puestos, página Eq
 | USA-06 | Solo probado en Chromium |
 | MAN-01 | Backend 83 %. Frontend: ver `npx vitest run --coverage`; la escena WebGL queda excluida y se cubre con el recorrido en navegador |
 | MAN-03, 05, 06, 08, 09 | ruff, mypy, eslint y tsc sin errores. MAN-05: OpenAPI automático, respuestas sin esquema tipado. MAN-06: `docker compose up` **sin verificar**, Docker no estaba instalado |
-| MAN-02 | Se ejecuta en GitHub. En el último commit subido (`1c8f2e2`) pasa el trabajo del frontend y fallan los de backend (pytest), secretos y dependencias |
+| MAN-02 | En `0db19d8` pasan frontend y secretos, y fallan backend y dependencias. El fallo del backend era de Linux: PostgreSQL embebido escucha allí en un socket y las pruebas esperaban un puerto. Corregido y probado en WSL con Python 3.14; falta verlo en GitHub |
 | MAN-04 | Hecho |
 | MAN-07 | Un flujo E2E principal; faltan dos (D) |
 
