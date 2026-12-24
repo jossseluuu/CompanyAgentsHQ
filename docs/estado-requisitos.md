@@ -25,6 +25,19 @@ Probado el 1 y 2 de noviembre de 2026 con Ollama 0.40 y `bge-m3`, en una RTX 505
 
 Calidad, leída a mano: son pasadas sueltas, no una medida estadística. Con los prompts finales el boletín se redacta, pero el modelo se inventa detalles que nadie le dio, como notas de cata, y otra tarea describe fotografías que no existen. Revisa lo que escriba antes de usarlo. Las tareas que no se pueden hacer con las herramientas del equipo gastan devoluciones hasta llegar al dueño, que es lo previsto.
 
+## Tokens, límites y aprobaciones
+
+Probado el 24 de diciembre de 2026. La primera pasada mostró que la entrada se estimaba por debajo (972 frente a 1.017 reales); se corrigió antes de la segunda.
+
+- **Con modelo real** (`qwen3.5:4b` y `bge-m3`, una sola pasada, plantilla pequeña): objetivo con tope de 1.500 tokens. Planificó con 1.051, se detuvo antes de la siguiente llamada, creó una sola petición, se retomó al ampliar y terminó en 112 s con 6.067 de 7.500. Exceso máximo sobre el tope: 0. Total del panel, suma por agente, suma por sala y suma de trazas: 9.623 en los cuatro. `/audit/verify`: `valid: true`. El boletín se entregó, pero con consejos que se contradicen entre sí (nevera y temperatura ambiente): revísalo siempre.
+- **Segunda pasada real, ampliando cada vez lo mínimo**, ya con la estimación corregida: cuatro peticiones, una respuesta cortada por el tope que se descartó y se repitió, exceso máximo 0, 10.233 tokens en las cuatro sumas y objetivo terminado en 214 s.
+- **Con el LLM falso:** 168 pruebas del backend, 53 del frontend y 11 recorridos en Edge.
+- **Migración 0004:** bajada y subida sobre una copia con datos, sin perder filas.
+- **Rendimiento:** 95 fps con 20 agentes.
+- **Sin verificar:** los topes con varios procesos `worker` a la vez.
+
+Corregido de paso: eliminar la empresa podía cruzarse con el pulso periódico en un interbloqueo; un plan editado con un rol inexistente perdía esa tarea sin avisar; el aviso de presupuesto enlazaba a una página que no existía.
+
 ## Edición de oficina y equipo
 
 Plano editable, muebles con tamaño y estética, traslado de puestos, página Equipo y vista del prompt completo ([ADR 0009](decisiones/0009-muebles-con-tamano-y-plano.md)). Probado con pruebas automáticas y en Edge con el LLM falso, en empresas nuevas. La migración `0002` se probó en ambos sentidos sobre una base de prueba, no sobre una empresa con uso real. No se ha vuelto a medir REN-01 con muebles grandes. El acceso a salas se aplica ahora a desplazamientos, `read_file`, `search_files`, `write_file` y `delete_file`; una ruta de paso aún puede cruzar una sala denegada con dos puertas. La vista del prompt no depende del proveedor, pero no se ha comprobado con un modelo real.
@@ -67,7 +80,7 @@ Plano editable, muebles con tamaño y estética, traslado de puestos, página Eq
 | COS-06 | Implementado; sin probar con la API real |
 | COS-07 | Sin medir (D): no hay clave de API |
 | SEG-01 a 06 | Hecho. SEG-03: en local, cookie Secure desactivada por HTTP |
-| SEG-09 | En CI, sin ejecutar: no hay remoto |
+| SEG-09 | **Falla en CI** (7 de noviembre de 2026): `gitleaks` y `pip-audit` |
 | SEG-08, 10 | Sin hacer (D) |
 | TRA-01 a 04, 06 | Hecho. TRA-02 incluye disparador en la base de datos; la única excepción es eliminar la empresa ([ADR 0010](decisiones/0010-eliminar-empresa.md)) |
 | TRA-05 | Sin borrado automático: se conserva todo (D) |
@@ -79,13 +92,13 @@ Plano editable, muebles con tamaño y estética, traslado de puestos, página Eq
 | USA-06 | Solo probado en Chromium |
 | MAN-01 | Backend 83 %. Frontend: ver `npx vitest run --coverage`; la escena WebGL queda excluida y se cubre con el recorrido en navegador |
 | MAN-03, 05, 06, 08, 09 | ruff, mypy, eslint y tsc sin errores. MAN-05: OpenAPI automático, respuestas sin esquema tipado. MAN-06: `docker compose up` **sin verificar**, Docker no estaba instalado |
-| MAN-02 | Workflow escrito, sin ejecutar: no hay remoto |
+| MAN-02 | Se ejecuta en GitHub. En el último commit subido (`1c8f2e2`) pasa el trabajo del frontend y fallan los de backend (pytest), secretos y dependencias |
 | MAN-04 | Hecho |
 | MAN-07 | Un flujo E2E principal; faltan dos (D) |
 
 ## Entregables que no se han hecho
 
-- Repositorio en GitHub, issues, milestones y project board: no hay `gh` ni autorización.
+- Issues, milestones y project board. El repositorio sí está en GitHub.
 - GIF y vídeo de demo: el README usa capturas.
 - Cliente de API generado desde OpenAPI: es escrito a mano.
 - Modelos glTF: descartados, el estilo de bloques se genera por código (ADR 0002).
