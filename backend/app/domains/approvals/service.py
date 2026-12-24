@@ -62,6 +62,11 @@ async def listing(db: AsyncSession, company_id: uuid.UUID, status: str | None) -
     return list((await db.execute(stmt.order_by(Approval.created_at.desc()).limit(200))).scalars())
 
 
+async def of_type(db: AsyncSession, company_id: uuid.UUID, action_type: str) -> list[Approval]:
+    stmt = select(Approval).where(Approval.company_id == company_id, Approval.action_type == action_type)
+    return list((await db.execute(stmt)).scalars())
+
+
 async def pending_count(db: AsyncSession, company_id: uuid.UUID) -> int:
     stmt = (
         select(func.count())

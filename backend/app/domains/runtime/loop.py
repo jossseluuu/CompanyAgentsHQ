@@ -22,10 +22,11 @@ from app.domains.audit import anomalies
 from app.domains.audit import service as audit_service
 from app.domains.files import service as files_service
 from app.domains.finance import service as finance_service
+from app.domains.finance.service import limits
 from app.domains.knowledge import retriever
 from app.domains.knowledge import service as knowledge_service
 from app.domains.office import service as office_service
-from app.domains.runtime import context
+from app.domains.runtime import context, tokens
 from app.domains.runtime.llm.base import LLMError, LLMRequest, LLMResponse, OnText, ToolCall
 from app.domains.runtime.llm.pricing import cost_eur
 from app.domains.runtime.llm.router import resolve
@@ -36,6 +37,7 @@ BACKOFF_SECONDS = (1.0, 2.0, 4.0)
 CHAT_STEPS = 4
 CHAT_TOOLS = {"search_knowledge", "search_files", "read_file"}
 RESUME_PREFIX = "resume:"
+TOKEN_WAIT_SECONDS = 1.0
 EMPTY_NUDGE = "Tu respuesta llegó vacía. Usa una herramienta o escribe el resultado de la tarea."
 
 PROPOSE_PLAN = {
@@ -86,7 +88,11 @@ DECIDE = {
 
 
 class BudgetBlocked(Exception):
-    pass
+    """Sin saldo. Con breach el tope es de tokens: el trabajo espera a que haya; sin él, es el de euros."""
+
+    def __init__(self, message: str, breach: limits.Breach | None = None) -> None:
+        super().__init__(message)
+        self.breach = breach
 
 
 class ProviderDown(Exception):
@@ -120,12 +126,41 @@ async def ask(
     *,
     tools: list[dict[str, Any]] | None = None,
     task_id: uuid.UUID | None = None,
+    goal_id: uuid.UUID | None = None,
     step: int = 0,
     metadata: dict[str, Any] | None = None,
     fragments: list[Any] | None = None,
     on_text: OnText = None,
 ) -> Asked:
     """Una llamada al modelo fuera de transacción, con su traza, coste y auditoría."""
+    while True:
+        ready = await _prepare(agent_id, kind, messages, tools or [], task_id, goal_id, metadata, fragments)
+        if ready is not None:
+            break
+        await asyncio.sleep(0.01 if get_settings().app_env == "test" else TOKEN_WAIT_SECONDS)
+    try:
+        return await _call(ready, agent_id, kind, messages, tools or [], task_id, step, fragments, on_text)
+    finally:
+        limits.release(ready.grant)
+
+
+@dataclass
+class _Ready:
+    client: Any
+    request: LLMRequest
+    company_id: uuid.UUID
+    goal_id: uuid.UUID | None
+    room_id: uuid.UUID | None
+    prompt_version: int
+    prompt_tokens: int
+    grant: limits.Grant
+
+
+async def _prepare(
+    agent_id: uuid.UUID, kind: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]],
+    task_id: uuid.UUID | None, goal_id: uuid.UUID | None, metadata: dict[str, Any] | None, fragments: list[Any] | None,
+) -> _Ready | None:  # fmt: skip
+    """Compone la petición y aparta su saldo. None: hay que esperar a que acabe otra llamada."""
     from app.domains.company import service as company_service
 
     async with session_scope() as db:
@@ -143,19 +178,38 @@ async def ask(
         meta = {"kind": kind, "role": agent.role, **(metadata or {})}
         if fragments:
             meta |= {"fragments": len(fragments), "first_fragment": fragments[0].content[:200]}
-        company_id, temperature = company.id, agent.temperature
-    request = LLMRequest(model, system, messages, tools or [], temperature, metadata=meta)
+        task = await tasks_service.find_task(db, task_id) if task_id else None
+        goal_id = task.goal_id if task else goal_id
+        prompt_tokens = limits.estimate(system, messages, tools)
+        grant = await limits.reserve(db, company.id, agent_id, goal_id, prompt_tokens, client.max_output)
+        if grant is None:
+            return None
+        if isinstance(grant, limits.Breach):
+            raise BudgetBlocked(grant.message, grant)
+        request = LLMRequest(model, system, messages, tools, agent.temperature, grant.max_output, meta)
+        room_id = (task.room_id if task else None) or agent.home_room_id
+        return _Ready(client, request, company.id, goal_id, room_id, prompt_version, prompt_tokens, grant)
+
+
+async def _call(
+    ready: _Ready, agent_id: uuid.UUID, kind: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]],
+    task_id: uuid.UUID | None, step: int, fragments: list[Any] | None, on_text: OnText,
+) -> Asked:  # fmt: skip
+    company_id, goal_id = ready.company_id, ready.goal_id
     started = time.perf_counter()
-    response = await _complete(client, request, on_text)
+    response = await _complete(ready.client, ready.request, on_text)
     latency = int((time.perf_counter() - started) * 1000)
+    if not response.input_tokens and not response.output_tokens:  # hay servidores que no informan del consumo
+        response.input_tokens = ready.prompt_tokens
+        response.output_tokens = limits.estimate(response.text, [], [])
     cost = cost_eur(response.model, response.input_tokens, response.output_tokens)
     async with session_scope() as db:
         calls = [{"name": c.name, "input": c.input, "id": c.id} for c in response.tool_calls]
         await audit_service.add_trace(
-            db, company_id=company_id, task_id=task_id, step=step, kind=kind, agent_id=agent_id,
-            model=response.model, prompt_version=prompt_version, input_tokens=response.input_tokens,
+            db, company_id=company_id, task_id=task_id, goal_id=goal_id, room_id=ready.room_id, step=step, kind=kind,
+            agent_id=agent_id, model=response.model, prompt_version=ready.prompt_version, input_tokens=response.input_tokens,
             output_tokens=response.output_tokens, cost_eur=cost, output=response.text,
-            context={"system": system, "messages": messages[-6:], "tools": [t["name"] for t in tools or []]},
+            context={"system": ready.request.system, "messages": messages[-6:], "tools": [t["name"] for t in tools]},
             tool_calls=calls, rag_chunk_ids=[f.chunk_id for f in fragments or []], latency_ms=latency,
         )  # fmt: skip
         await audit_service.record(
@@ -163,12 +217,19 @@ async def ask(
             {"task_id": task_id, "kind": kind, "tokens": response.input_tokens + response.output_tokens},
             cost,
         )  # fmt: skip
-        await finance_service.after_cost(db, company_id)
+        await finance_service.after_cost(db, company_id, agent_id, goal_id)
         agent = await agents_service.require(db, agent_id)
         assert agent is not None
         agent.steps_since_rest += 1
         await anomalies.check_spend(db, company_id, agent)
-    return Asked(response, prompt_version)
+        if response.stop_reason == "max_tokens" and ready.grant.max_output < ready.client.max_output:
+            # Cortada por el saldo, no por el modelo: a medias no vale como entrega.
+            breach = await limits.breached(db, company_id, agent_id, goal_id, ready.prompt_tokens + ready.client.max_output)
+        else:
+            breach = None
+    if breach is not None:
+        raise BudgetBlocked(breach.message, breach)
+    return Asked(response, ready.prompt_version)
 
 
 def _user(text: str) -> dict[str, Any]:
@@ -189,6 +250,17 @@ async def _hold(db: AsyncSession, task: Any, agent: Any, reason: str, paused_why
     await tasks_service.set_status(db, task, "blocked", blocked_reason=reason)
     await agents_service.release(db, agent)
     await agents_service.pause(db, agent, paused_why, "system")
+
+
+async def _wait_for_tokens(db: AsyncSession, task: Any, agent: Any, breach: limits.Breach, status: str) -> None:
+    """Se para este trabajo, no al agente: con otro objetivo aún puede tener saldo."""
+    task.tokens_needed = breach.needed
+    await tasks_service.set_status(db, task, status, blocked_reason=tokens.WAITING)
+    await audit_service.record(
+        db, task.company_id, str(agent.id), "tokens.blocked", str(task.id),
+        {"task_id": task.id, "scope": breach.scope, "used": breach.used, "max_tokens": breach.max_tokens},
+    )  # fmt: skip
+    await tokens.request_extension(db, task.company_id, agent.id, breach)
 
 
 async def _start(task_id: uuid.UUID) -> str:
@@ -264,7 +336,11 @@ async def _advance(task_id: uuid.UUID) -> str:
         async with session_scope() as db:
             task = await tasks_service.find_task(db, task_id)
             agent = await agents_service.require(db, agent_id)
-            await _hold(db, task, agent, "budget", str(exc))
+            if exc.breach is not None:
+                await _wait_for_tokens(db, task, agent, exc.breach, "blocked")
+                await release_and_next(db, agent)
+            else:
+                await _hold(db, task, agent, "budget", str(exc))
         return "stop"
     except ProviderDown as exc:
         async with session_scope() as db:
@@ -562,18 +638,24 @@ async def plan_goal(goal_id: str) -> None:
         return
     messages = [_user(prompt)]
     try:
-        asked = await ask(ceo_id, "plan", messages, tools=[PROPOSE_PLAN], fragments=fragments)
+        asked = await ask(ceo_id, "plan", messages, tools=[PROPOSE_PLAN], goal_id=identifier, fragments=fragments)
         call = next((c for c in asked.response.tool_calls if c.name == "propose_plan"), None)
         if call is None:
             messages += [{"role": "assistant", "content": asked.response.content},
                          _user("Debes responder usando la herramienta propose_plan.")]  # fmt: skip
-            asked = await ask(ceo_id, "plan", messages, tools=[PROPOSE_PLAN], step=1)
+            asked = await ask(ceo_id, "plan", messages, tools=[PROPOSE_PLAN], goal_id=identifier, step=1)
             call = next((c for c in asked.response.tool_calls if c.name == "propose_plan"), None)
     except (BudgetBlocked, ProviderDown, LLMError) as exc:
         async with session_scope() as db:
             goal = await tasks_service.get_goal_any(db, identifier)
-            await tasks_service.set_goal_status(db, goal, "failed")
-            await audit_service.notify(db, goal.company_id, "goal", f"No se pudo planificar: {exc}", "/goals")
+            breach = exc.breach if isinstance(exc, BudgetBlocked) else None
+            if breach is not None:
+                goal.tokens_needed = breach.needed
+                await tasks_service.set_goal_status(db, goal, "waiting_tokens")
+                await tokens.request_extension(db, goal.company_id, ceo_id, breach)
+            else:
+                await tasks_service.set_goal_status(db, goal, "failed")
+                await audit_service.notify(db, goal.company_id, "goal", f"No se pudo planificar: {exc}", "/goals")
             ceo = await agents_service.require(db, ceo_id)
             await agents_service.set_status(db, ceo, "idle")
         return
@@ -598,6 +680,7 @@ async def review_task(task_id: str) -> None:
         assert reviewer is not None and author is not None
         if reviewer.status == "paused":
             return
+        task.blocked_reason = ""
         await agents_service.set_status(db, reviewer, "reviewing", room_id=task.room_id)
         reviewer_id = reviewer.id
         prompt = (
@@ -617,7 +700,13 @@ async def review_task(task_id: str) -> None:
     except (BudgetBlocked, ProviderDown) as exc:
         async with session_scope() as db:
             reviewer = await agents_service.require(db, reviewer_id)
-            await agents_service.pause(db, reviewer, str(exc), "system")
+            breach = exc.breach if isinstance(exc, BudgetBlocked) else None
+            if breach is not None:
+                task = await tasks_service.find_task(db, identifier)
+                await _wait_for_tokens(db, task, reviewer, breach, "in_review")
+                await agents_service.set_status(db, reviewer, "idle")
+            else:
+                await agents_service.pause(db, reviewer, str(exc), "system")
         return
     except LLMError as exc:
         async with session_scope() as db:

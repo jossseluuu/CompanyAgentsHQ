@@ -21,10 +21,22 @@ class GoalIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = ""
     due_at: datetime | None = None
+    max_tokens: int | None = Field(default=None, ge=0, le=10**12)
+
+
+class PlanTaskIn(BaseModel):
+    role: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=200)
+    instructions: str = ""
+
+
+class PlanIn(BaseModel):
+    summary: str = ""
+    tasks: list[PlanTaskIn] = Field(min_length=1, max_length=30)
 
 
 class PlanDecision(BaseModel):
-    plan: dict[str, Any] | None = None
+    plan: PlanIn | None = None
 
 
 class TaskIn(BaseModel):
@@ -50,6 +62,7 @@ class TaskPatch(BaseModel):
 class Decision(BaseModel):
     approve: bool
     comment: str = ""
+    extra_tokens: int | None = Field(default=None, ge=1, le=10**12)
 
 
 class MeetingIn(BaseModel):
@@ -66,6 +79,8 @@ async def goals(company: CompanyDep, db: Db) -> list[dict[str, Any]]:
 @router.post("/goals", status_code=201)
 async def create_goal(body: GoalIn, company: CompanyDep, db: Db) -> dict[str, Any]:
     goal = await service.create_goal(db, company.id, body.title, body.description, body.due_at)
+    if body.max_tokens is not None:  # antes de planificar: el plan también gasta
+        await runtime_service.set_token_limit(db, company.id, "goal", goal.id, "total", body.max_tokens)
     await runtime_service.request_plan(db, goal)
     return row(goal)
 
@@ -78,7 +93,7 @@ async def goal(goal_id: uuid.UUID, company: CompanyDep, db: Db) -> dict[str, Any
 @router.post("/goals/{goal_id}/approve-plan")
 async def approve_plan(goal_id: uuid.UUID, body: PlanDecision, company: CompanyDep, db: Db) -> dict[str, Any]:
     target = await service.get_goal(db, company.id, goal_id)
-    await runtime_service.approve_plan(db, target, body.plan)
+    await runtime_service.approve_plan(db, target, body.plan.model_dump() if body.plan else None)
     return row(target)
 
 
@@ -142,7 +157,7 @@ async def approvals(company: CompanyDep, db: Db, status: str | None = None) -> l
 @router.post("/approvals/{approval_id}/decision")
 async def decision(approval_id: uuid.UUID, body: Decision, company: CompanyDep, db: Db) -> dict[str, Any]:
     approval = await approvals_service.get(db, company.id, approval_id)
-    await runtime_service.apply_decision(db, approval, body.approve, body.comment, "owner")
+    await runtime_service.apply_decision(db, approval, body.approve, body.comment, "owner", body.extra_tokens)
     return row(approval)
 
 

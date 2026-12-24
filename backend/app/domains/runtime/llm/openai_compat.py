@@ -50,6 +50,8 @@ def _tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 class OpenAICompatibleClient:
+    max_output = MAX_OUTPUT_TOKENS
+
     def __init__(self, base_url: str, api_key: str = "") -> None:
         self.base_url = base_url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -72,6 +74,7 @@ class OpenAICompatibleClient:
         text = ""
         calls: dict[int, dict[str, str]] = {}
         usage: dict[str, int] = {}
+        stop_reason = "end_turn"
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10)) as client:
                 async with client.stream(
@@ -88,6 +91,8 @@ class OpenAICompatibleClient:
                         chunk = json.loads(line[6:])
                         usage = chunk.get("usage") or usage
                         for choice in chunk.get("choices", []):
+                            if choice.get("finish_reason") == "length":
+                                stop_reason = "max_tokens"
                             delta = choice.get("delta", {})
                             if delta.get("content"):
                                 text += delta["content"]
@@ -111,5 +116,6 @@ class OpenAICompatibleClient:
         content: list[dict[str, Any]] = [{"type": "text", "text": text}] if text else []
         content += [{"type": "tool_use", "id": c.id, "name": c.name, "input": c.input} for c in tool_calls]
         return LLMResponse(
-            text, tool_calls, content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), request.model
-        )
+            text, tool_calls, content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), request.model,
+            stop_reason,
+        )  # fmt: skip

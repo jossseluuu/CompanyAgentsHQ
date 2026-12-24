@@ -14,6 +14,8 @@ SCRIPT = BACKEND_DIR / "seeds" / "fake_llm" / "script.yaml"
 
 
 class FakeLLM:
+    max_output = 4096
+
     def __init__(self, path: Path = SCRIPT) -> None:
         self.script: dict[str, list[dict[str, Any]]] = yaml.safe_load(path.read_text(encoding="utf-8"))
         self.forced: deque[LLMResponse | Exception] = deque()

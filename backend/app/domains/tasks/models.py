@@ -16,10 +16,11 @@ class Goal(Entity):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # planning | plan_review | running | done | rejected | failed
+    # planning | waiting_tokens | plan_review | running | done | rejected | failed
     status: Mapped[str] = mapped_column(String(20), default="planning")
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tokens_needed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Task(Entity):
@@ -32,6 +33,7 @@ class Task(Entity):
     # pending | in_progress | in_review | blocked | done | failed | cancelled
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
     blocked_reason: Mapped[str] = mapped_column(String(60), default="")
+    tokens_needed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # saldo que necesita para seguir
     priority: Mapped[int] = mapped_column(Integer, default=2)  # 1 alta, 2 media, 3 baja
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     goal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("goals.id", ondelete="SET NULL"))

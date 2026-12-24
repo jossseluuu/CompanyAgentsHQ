@@ -19,7 +19,7 @@ def _imports(path: Path) -> list[str]:
 
 
 def test_domains_only_use_public_interfaces() -> None:
-    allowed_suffixes = (".service", ".service.CompanyDep", ".service.PUBLIC_EXCLUDE")
+    allowed_suffixes = (".service", ".service.CompanyDep", ".service.PUBLIC_EXCLUDE", ".service.limits")
     allowed_extra = {
         "app.domains.audit.anomalies",  # reglas públicas del Auditor
         "app.domains.knowledge.retriever",

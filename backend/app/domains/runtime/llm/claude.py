@@ -25,6 +25,8 @@ def _replayable(block: Any) -> dict[str, Any]:
 
 
 class ClaudeClient:
+    max_output = 16000
+
     def __init__(self) -> None:
         key = get_settings().anthropic_api_key or None
         self.client = anthropic.AsyncAnthropic(api_key=key, max_retries=0, timeout=600)

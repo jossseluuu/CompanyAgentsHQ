@@ -43,6 +43,8 @@ class LLMResponse:
 
 
 class LLMClient(Protocol):
+    max_output: int  # tope de salida del proveedor
+
     async def complete(self, request: LLMRequest, on_text: OnText = None) -> LLMResponse: ...
 
 

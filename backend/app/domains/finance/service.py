@@ -13,6 +13,7 @@ from app.core.events import emit
 from app.core.util import rows
 from app.domains.agents import service as agents_service
 from app.domains.audit import service as audit_service
+from app.domains.finance import limits as limits
 from app.domains.finance.models import Budget, FinanceEntry
 
 
@@ -52,11 +53,20 @@ async def budget_block(db: AsyncSession, company_id: uuid.UUID, agent: Any) -> s
     return None
 
 
-async def after_cost(db: AsyncSession, company_id: uuid.UUID) -> None:
+async def tokens_today(db: AsyncSession, company_id: uuid.UUID) -> int:
+    return await audit_service.tokens(db, company_id, since=limits.period_start("day"))
+
+
+async def after_cost(
+    db: AsyncSession, company_id: uuid.UUID, agent_id: uuid.UUID | None = None, goal_id: uuid.UUID | None = None
+) -> None:
     """Actualiza el indicador y avisa al cruzar el 80 % y el 100 % (RF-FIN-06)."""
     daily, _, owner = await _limits(db, company_id)
     today = await _today(db, company_id)
-    await emit(db, "cost.updated", {"today_eur": today, "limit_eur": daily})
+    await emit(
+        db, "cost.updated", {"today_eur": today, "limit_eur": daily, "today_tokens": await tokens_today(db, company_id)}
+    )
+    await limits.warn(db, company_id, agent_id, goal_id, owner)
     if daily <= 0:
         return
     ratio = today / daily
@@ -64,7 +74,7 @@ async def after_cost(db: AsyncSession, company_id: uuid.UUID) -> None:
         if ratio >= threshold:
             if not await audit_service.notified_today(db, owner, kind):
                 percent = int(threshold * 100)
-                await audit_service.notify(db, company_id, kind, f"Gasto de IA al {percent} % del límite diario", "/finance")
+                await audit_service.notify(db, company_id, kind, f"Gasto de IA al {percent} % del límite diario", "/usage")
             break
 
 

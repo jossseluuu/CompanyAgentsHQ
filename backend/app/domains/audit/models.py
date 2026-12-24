@@ -12,10 +12,15 @@ from app.core.db import Base, Entity, utcnow
 
 class Trace(Entity):
     __tablename__ = "traces"
-    __table_args__ = (Index("ix_traces_agent_created", "agent_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_traces_agent_created", "agent_id", "created_at"),
+        Index("ix_traces_company_created", "company_id", "created_at"),
+    )
 
     company_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"))
     task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    goal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    room_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     step: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(20), default="task")
     agent_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agents.id"))

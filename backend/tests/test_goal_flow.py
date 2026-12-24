@@ -52,6 +52,17 @@ async def test_owner_rejects_plan(api: Api) -> None:
     await api.post(f"/goals/{goal['id']}/approve-plan", {}, expected=409)
 
 
+async def test_a_bad_edited_plan_is_refused_whole(api: Api) -> None:
+    goal = await give_goal(api)
+    task = {"role": "astronauta", "title": "Volar", "instructions": ""}
+    url = f"/goals/{goal['id']}/approve-plan"
+    await api.post(url, {"plan": {"summary": "", "tasks": [goal["plan"]["tasks"][0], task]}}, expected=422)
+    await api.post(url, {"plan": {"summary": "", "tasks": []}}, expected=422)
+    await api.post(url, {"plan": {"summary": "", "tasks": [{"role": "cfo"}]}}, expected=422)
+    after = await api.get(f"/goals/{goal['id']}")
+    assert (after["status"], after["plan"], after["tasks"]) == ("plan_review", goal["plan"], [])
+
+
 async def test_owner_edits_plan(api: Api) -> None:
     goal = await give_goal(api)
     plan = {"summary": "Solo finanzas", "tasks": [goal["plan"]["tasks"][2]]}

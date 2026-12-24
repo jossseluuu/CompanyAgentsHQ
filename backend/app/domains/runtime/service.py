@@ -1,6 +1,7 @@
 """Interfaz pública del motor: encola trabajo, reanuda, y ejecuta el pulso periódico."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import plugins
 from app.core.config import get_settings
-from app.core.db import session_scope, utcnow
+from app.core.db import hold, session_scope, utcnow
 from app.core.errors import AppError
 from app.core.events import Event, bus
 from app.core.util import as_uuid, row
@@ -17,11 +18,12 @@ from app.domains.agents import service as agents_service
 from app.domains.approvals import service as approvals_service
 from app.domains.audit import anomalies
 from app.domains.audit import service as audit_service
+from app.domains.files import service as files_service
 from app.domains.finance import service as finance_service
 from app.domains.knowledge import embeddings
 from app.domains.knowledge import service as knowledge_service
 from app.domains.office import service as office_service
-from app.domains.runtime import context, loop, profile
+from app.domains.runtime import context, loop, profile, tokens
 from app.domains.runtime.llm.router import ollama_models
 from app.domains.runtime.queue import enqueue
 from app.domains.tasks import service as tasks_service
@@ -133,6 +135,9 @@ async def approve_plan(db: AsyncSession, goal: Any, edited: dict[str, Any] | Non
     if goal.status != "plan_review":
         raise AppError("invalid_state", "El objetivo no tiene un plan por revisar", 409)
     if edited is not None:
+        for item in edited["tasks"]:  # sin esto, una tarea para un rol que no existe se perdería sin avisar
+            if await agents_service.by_role(db, goal.company_id, item["role"]) is None:
+                raise AppError("unknown_role", f"Nadie en el equipo tiene el rol «{item['role']}»", 422)
         goal.plan = edited
     goal.approved_at = utcnow()
     ceo = await agents_service.by_role(db, goal.company_id, "ceo")
@@ -178,8 +183,13 @@ async def cancel_task(db: AsyncSession, task: Any) -> None:
         await agents_service.set_status(db, agent, "idle")
 
 
-async def apply_decision(db: AsyncSession, approval: Any, approve: bool, comment: str, actor: str) -> None:
+async def apply_decision(
+    db: AsyncSession, approval: Any, approve: bool, comment: str, actor: str, extra_tokens: int | None = None
+) -> None:
     await approvals_service.decide(db, approval, approve, comment, actor)
+    if approval.action_type == tokens.EXTEND:
+        await tokens.apply_extension(db, approval, extra_tokens)
+        return
     task = await tasks_service.find_task(db, approval.task_id) if approval.task_id else None
     if task is None or task.status != "blocked":
         return
@@ -204,8 +214,22 @@ async def approvals_with_context(db: AsyncSession, company_id: uuid.UUID, status
         requester = agents.get(approval.requester_agent_id) if approval.requester_agent_id else None
         data = row(approval)
         data["requester_name"] = requester.name if requester else "Sistema"
+        data["details"] = await _approval_details(db, approval)
         result.append(data)
     return result
+
+
+async def _approval_details(db: AsyncSession, approval: Any) -> dict[str, Any]:
+    """Lo que el dueño necesita para decidir sin abrir nada más: la tarea y el fichero, por su nombre."""
+    task = await tasks_service.find_task(db, approval.task_id) if approval.task_id else None
+    details: dict[str, Any] = {"task_title": task.title if task else None}
+    file_id = (approval.payload.get("input") or {}).get("file_id")
+    if file_id:
+        try:
+            details["file_name"] = (await files_service.get(db, approval.company_id, as_uuid(file_id))).name
+        except (AppError, ValueError):
+            details["file_name"] = None
+    return details
 
 
 async def resume_agent(db: AsyncSession, agent: Any) -> None:
@@ -249,10 +273,26 @@ async def status_bar(db: AsyncSession, company: Any) -> dict[str, Any]:
         "status": company.status,
         "spend_today_eur": today,
         "daily_limit_eur": float(company.daily_budget_eur),
+        "tokens_today": await finance_service.tokens_today(db, company.id),
+        "tokens_limit": await finance_service.limits.company_day(db, company.id),
         "simulated": get_settings().llm_provider == "fake",
         "pending_approvals": await approvals_service.pending_count(db, company.id),
         "open_anomalies": await audit_service.open_anomaly_count(db, company.id),
     }
+
+
+async def usage(db: AsyncSession, company_id: uuid.UUID, period: str) -> dict[str, Any]:
+    return await tokens.usage(db, company_id, period)
+
+
+async def token_limits(db: AsyncSession, company_id: uuid.UUID) -> list[dict[str, Any]]:
+    return await tokens.overview(db, company_id)
+
+
+async def set_token_limit(
+    db: AsyncSession, company_id: uuid.UUID, scope: str, scope_id: uuid.UUID, period: str, max_tokens: int | None
+) -> None:
+    await tokens.set_limit(db, company_id, scope, scope_id, period, max_tokens)
 
 
 def public_ai_settings(company: Any) -> dict[str, Any]:
@@ -317,12 +357,16 @@ async def recover(lease_seconds: int = LEASE_SECONDS) -> int:
     return resumed
 
 
-async def _due(company: Any, key: str, every_seconds: int) -> bool:
-    """Marca en ai_settings cuándo corrió por última vez cada trabajo periódico."""
+async def _due(
+    company: Any, key: str, every_seconds: int, ready: Callable[[], Awaitable[bool]] | None = None
+) -> bool:
+    """Marca en ai_settings cuándo corrió por última vez cada trabajo periódico; `ready` puede aplazarlo."""
     state = dict(company.ai_settings or {})
     last = state.get(f"_last_{key}", 0)
     now = int(utcnow().timestamp())
     if now - last < every_seconds:
+        return False
+    if ready is not None and not await ready():
         return False
     company.ai_settings = {**state, f"_last_{key}": now}
     return True
@@ -343,6 +387,8 @@ async def tick(db: AsyncSession, company: Any) -> None:
             following = await tasks_service.next_pending(db, agent.id)
             if following is not None and agent.current_task_id is None:
                 enqueue(db, "run_task", following.id)
+
+    await tokens.resume_waiting(db, company.id)  # un día o un mes nuevo devuelve saldo
 
     for approval in await approvals_service.overdue(db, company.id):
         if approval.expires_at and approval.expires_at < now and approval.approver_agent_id is None:
@@ -373,8 +419,16 @@ async def tick(db: AsyncSession, company: Any) -> None:
         await anomalies.check_integrity(db, company.id)
     if await _due(company, "publish", DAY_SECONDS):
         await publish_knowledge(db, company.id)
-    if await _due(company, "auditor", DAY_SECONDS):
+    if await _due(company, "auditor", DAY_SECONDS, lambda: _worth_auditing(db, company.id)):
         enqueue(db, "auditor_report", company.id)
+
+
+async def _worth_auditing(db: AsyncSession, company_id: uuid.UUID) -> bool:
+    """Hay algo que auditar y nadie espera al modelo: con uno local, el informe pararía el trabajo del dueño."""
+    if not await audit_service.sample_traces(db, company_id, limit=1):
+        return False
+    planning = any(g.status == "planning" for g in await tasks_service.list_goals(db, company_id))
+    return not planning and not await tasks_service.by_status(db, company_id, ["in_progress"])
 
 
 async def publish_knowledge(db: AsyncSession, company_id: uuid.UUID) -> list[uuid.UUID]:
@@ -390,7 +444,9 @@ async def tick_all() -> None:
     from app.domains.company.models import Company
 
     async with session_scope() as db:
-        for company in (await db.execute(select(Company))).scalars():
+        for company in list((await db.execute(select(Company))).scalars()):
+            if not await hold(db, f"pulse:{company.id}", wait=False):
+                continue  # se está eliminando
             await tick(db, company)
             if company.status != "paused":
                 await office_service.office_life(db, company)

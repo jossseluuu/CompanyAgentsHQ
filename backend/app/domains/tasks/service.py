@@ -135,9 +135,17 @@ async def by_status(db: AsyncSession, company_id: uuid.UUID, statuses: list[str]
     return list((await db.execute(stmt)).scalars())
 
 
+async def waiting_tokens(db: AsyncSession, company_id: uuid.UUID) -> list[Task]:
+    stmt = select(Task).where(
+        Task.company_id == company_id, Task.blocked_reason == "tokens", Task.status.in_(["blocked", "in_review"])
+    )
+    return list((await db.execute(stmt.order_by(Task.priority, Task.created_at))).scalars())
+
+
 async def stuck_everywhere(db: AsyncSession) -> list[Task]:
     """Tareas que un reinicio dejó a medias (RNF-FIA-01)."""
-    return list((await db.execute(select(Task).where(Task.status.in_(["in_progress", "in_review"])))).scalars())
+    stmt = select(Task).where(Task.status.in_(["in_progress", "in_review"]), Task.blocked_reason != "tokens")
+    return list((await db.execute(stmt)).scalars())
 
 
 async def duplicate_delegation(db: AsyncSession, parent_id: uuid.UUID, agent_id: uuid.UUID, text: str) -> bool:

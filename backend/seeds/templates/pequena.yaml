@@ -1,0 +1,49 @@
+# Pocos agentes a propósito: en un equipo con 8 GB de VRAM los turnos van en cola y ocho se estorban.
+departments:
+  - { name: Dirección, color: "#6366f1" }
+  - { name: Producción, color: "#0ea5e9" }
+  - { name: Control, color: "#f59e0b" }
+
+rooms:
+  - { name: Despacho CEO, slug: despacho-ceo, x: 1, y: 1, w: 9, h: 8, color: "#c7d2fe", doors: [[4, 7]], modules: [task_board, knowledge_base, owner_inbox] }
+  - { name: Estudio, slug: estudio, x: 11, y: 1, w: 11, h: 8, color: "#bae6fd", doors: [[5, 7]], modules: [filing_cabinet, task_board, knowledge_base, whiteboard] }
+  - { name: Sala de juntas, slug: sala-juntas, x: 23, y: 1, w: 11, h: 8, color: "#ddd6fe", doors: [[5, 7]], modules: [meeting_table, whiteboard] }
+  - { name: Sala de control, slug: sala-control, x: 1, y: 11, w: 9, h: 7, color: "#fde68a", doors: [[4, 0]], restricted: true, modules: [audit_panel, cost_monitor] }
+  - { name: Sala de descanso, slug: sala-descanso, x: 11, y: 11, w: 23, h: 7, color: "#fed7aa", doors: [[11, 0]], modules: [break_area] }
+
+agents:
+  - key: ceo
+    name: Ada
+    room: despacho-ceo
+    department: Dirección
+    head: true
+    model: powerful
+    budget: 1.0
+    desk: [4, 3]
+    tools: [delegate_task, search_knowledge, create_task, update_task, request_approval, web_search]
+  - key: redactor
+    name: Diego
+    room: estudio
+    department: Producción
+    head: true
+    manager: ceo
+    model: fast
+    desk: [3, 3]
+    tools: [search_files, read_file, write_file, search_knowledge, ask_manager, web_search, write_whiteboard]
+  - key: desarrollador
+    name: Fabio
+    room: estudio
+    department: Producción
+    manager: ceo
+    model: fast
+    desk: [7, 3]
+    tools: [search_files, read_file, write_file, search_knowledge, ask_manager, web_search]
+  - key: auditor
+    name: Hugo
+    room: sala-control
+    department: Control
+    head: true
+    model: fast
+    desk: [4, 3]
+    tools: [read_audit, search_knowledge]
+    supervises_all: true

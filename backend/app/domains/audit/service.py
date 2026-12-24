@@ -178,10 +178,12 @@ async def spend_by_agent(db: AsyncSession, company_id: uuid.UUID, since: date) -
 
 
 async def spend_by_task(db: AsyncSession, agent_id: uuid.UUID, limit: int = 30) -> list[dict[str, Any]]:
+    total = func.sum(Trace.input_tokens + Trace.output_tokens)
     stmt = (
-        select(Trace.task_id, func.sum(Trace.cost_eur), func.sum(Trace.input_tokens + Trace.output_tokens))
+        select(Trace.task_id, func.sum(Trace.cost_eur), total)
         .where(Trace.agent_id == agent_id, Trace.task_id.isnot(None))
         .group_by(Trace.task_id)
+        .order_by(total.desc())
         .limit(limit)
     )
     return [{"task_id": t, "cost_eur": float(c), "tokens": int(n)} for t, c, n in await db.execute(stmt)]
@@ -193,6 +195,45 @@ async def token_totals(db: AsyncSession, agent_id: uuid.UUID) -> dict[str, int]:
     )
     first = (await db.execute(stmt)).one()
     return {"input": int(first[0]), "output": int(first[1])}
+
+
+def _tokens() -> Any:
+    return Trace.input_tokens + Trace.output_tokens
+
+
+async def tokens(
+    db: AsyncSession, company_id: uuid.UUID, *, agent_id: uuid.UUID | None = None,
+    goal_id: uuid.UUID | None = None, since: datetime | None = None,
+) -> int:  # fmt: skip
+    stmt = select(func.coalesce(func.sum(_tokens()), 0)).where(Trace.company_id == company_id)
+    if agent_id:
+        stmt = stmt.where(Trace.agent_id == agent_id)
+    if goal_id:
+        stmt = stmt.where(Trace.goal_id == goal_id)
+    if since:
+        stmt = stmt.where(Trace.created_at >= since)
+    return int((await db.execute(stmt)).scalar_one())
+
+
+USAGE_KEYS = {"agent": Trace.agent_id, "room": Trace.room_id, "goal": Trace.goal_id, "day": cast(Trace.created_at, Date)}
+
+
+async def usage(db: AsyncSession, company_id: uuid.UUID, group: str, since: datetime | None) -> list[dict[str, Any]]:
+    """Consumo sumado de las trazas, de mayor a menor; por día, en orden."""
+    key: Any = USAGE_KEYS[group].label("key")
+    total = func.sum(_tokens()).label("tokens")
+    stmt = select(
+        key, total, func.sum(Trace.input_tokens), func.sum(Trace.output_tokens), func.count(),
+        func.sum(Trace.cost_eur), func.sum(Trace.latency_ms),
+    ).where(Trace.company_id == company_id, USAGE_KEYS[group].isnot(None))  # fmt: skip
+    if since:
+        stmt = stmt.where(Trace.created_at >= since)
+    found = await db.execute(stmt.group_by(key).order_by(key if group == "day" else total.desc()))
+    return [
+        {"key": str(k), "tokens": int(n), "input": int(i), "output": int(o), "calls": c, "cost_eur": float(e),
+         "seconds": round(int(ms) / 1000)}
+        for k, n, i, o, c, e, ms in found
+    ]  # fmt: skip
 
 
 # Anomalías

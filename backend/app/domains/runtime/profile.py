@@ -18,6 +18,7 @@ async def build(db: AsyncSession, agent: Any) -> dict[str, Any]:
     since = datetime.now(UTC).date() - timedelta(days=30)
     tasks = await tasks_service.list_tasks(db, agent.company_id, agent.id)
     public = [row(t, *tasks_service.PUBLIC_EXCLUDE) for t in tasks]
+    titles = {t["id"]: t["title"] for t in public}
     enabled = await context.allowed_tools(db, agent)
     return {
         "agent": row(agent),
@@ -42,7 +43,9 @@ async def build(db: AsyncSession, agent: Any) -> dict[str, Any]:
         "performance": await tasks_service.agent_stats(db, agent.id),
         "cost": {
             "by_day": await audit_service.spend_by_day(db, agent.company_id, since, agent.id),
-            "by_task": await audit_service.spend_by_task(db, agent.id),
+            "by_task": [
+                {**item, "title": titles.get(item["task_id"])} for item in await audit_service.spend_by_task(db, agent.id)
+            ],
             "tokens": await audit_service.token_totals(db, agent.id),
             "today_eur": float(
                 await audit_service.spend(

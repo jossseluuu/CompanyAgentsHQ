@@ -5,7 +5,7 @@ from app.domains.agents.models import Agent
 from app.domains.company.models import Company
 from app.domains.office import service as office_service
 from app.domains.office.pathfinding import find_path
-from tests.conftest import Api, agent_id, room_id
+from tests.conftest import Api, agent_id, room_id, settle
 
 
 async def test_template_creates_eight_rooms_and_agents(api: Api) -> None:
@@ -39,6 +39,19 @@ async def test_every_seat_and_break_room_is_reachable(api: Api) -> None:
             assert seat not in blocked, agent.name
             assert find_path(width, height, blocked, seat, (0, 0)), agent.name
             assert find_path(width, height, blocked, seat, center), agent.name
+
+
+async def test_small_template_is_walkable_and_finishes_a_goal(owner: Api) -> None:
+    await owner.post("/company", {"name": "Mini", "mission": "Probar", "template": "pequena"})
+    await test_every_seat_and_break_room_is_reachable(owner)
+    agents = await owner.get("/agents")
+    assert sorted(a["role"] for a in agents) == ["auditor", "ceo", "desarrollador", "redactor"]
+    goal = await owner.post("/goals", {"title": "Boletín"})
+    await settle()
+    plan = {"summary": "Uno", "tasks": [{"role": "redactor", "title": "Escribir", "instructions": "Breve"}]}
+    await owner.post(f"/goals/{goal['id']}/approve-plan", {"plan": plan})
+    await settle()
+    assert (await owner.get(f"/goals/{goal['id']}"))["status"] == "done"
 
 
 async def test_edit_company_and_pause(api: Api) -> None:
