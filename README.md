@@ -1,5 +1,7 @@
 # CompanyAgentsHQ
 
+> Proyecto personal. **No es un Trabajo de Fin de Grado (TFG)** ni forma parte de ninguna entrega académica.
+
 ![La oficina isométrica](docs/img/01-oficina.png)
 
 Monta una empresa de agentes de IA con organigrama real y gestiónala desde una oficina isométrica. Das un objetivo a la CEO, apruebas su plan, los jefes revisan a su equipo y todo queda archivado, auditado y con su coste.
@@ -33,6 +35,8 @@ Abre http://localhost:5173. PostgreSQL con pgvector se instala y arranca solo de
 ## Coste
 
 Por defecto no se paga nada: `LLM_PROVIDER=fake` no llama a ningún modelo y el contador indica «Gasto simulado». Con Ollama tampoco hay coste. Solo la API de Claude factura, y únicamente si pones `LLM_PROVIDER=anthropic` y una clave tuya.
+
+Con modelos locales lo que se agota no es el dinero, sino el tiempo de tu equipo. Por eso hay **límites de tokens** para la empresa (Ajustes), cada agente (su ficha) y cada objetivo (su página). Son topes duros: si a una llamada no le alcanza, no se hace; el trabajo espera, te llega una petición para ampliar y, si la apruebas, sigue donde estaba ([ADR 0011](docs/decisiones/0011-limites-de-tokens.md)). La página Consumo reparte los tokens por día, agente, sala, objetivo y departamento, y la oficina los enseña en un mapa de calor.
 
 ## Usar Ollama (gratis y local)
 
@@ -75,6 +79,9 @@ Puedes contratar 646 cargos repartidos en 25 áreas, más los directivos que ya 
 - **Editar la oficina:** en Oficina, pulsa «Editar oficina» para abrir el plano. Arrastra salas, muebles y puestos de agentes, dibuja salas nuevas y pulsa una pared para llevar allí la puerta (con Mayús añades otra). Lo que no cabe se avisa en rojo antes de soltar. «Ver en 3D» enseña el resultado. Los muebles giran desde su centro con R o «Girar», y una raya azul marca su frente en el plano. Otros atajos: flechas para mover, Supr para quitar y Esc para terminar.
 - **Acceso a salas:** en «⚙ Módulos» de cada sala eliges para cada agente Como la sala, Permitir, Solo entrar o Denegar, y ves lo que puede hacer. Un agente sin acceso no entra ni toca los ficheros de la sala, y si está dentro vuelve a su puesto. Su sala base no se le puede denegar: trasládalo antes.
 - **Vida en la oficina:** quien no tiene trabajo pasea, va a la sala de descanso y charla con frases fijas, sin llamar a ningún modelo. Respeta los permisos y la rutina de cada agente, y se apaga en Ajustes.
+- **Aprobaciones:** cuando un agente te necesita aparece un aviso con lo que pide y los botones Aprobar, Rechazar, Detalle y Luego. Con el foco en el aviso valen las teclas A y R. También están arriba en la ficha del agente.
+- **Objetivos:** hay plantillas para empezar y el plan de la CEO se edita con un formulario: tareas, responsable e instrucciones.
+- **Empresa pequeña:** al crearla puedes elegir 5 salas y 4 agentes, pensada para equipos con poca VRAM.
 - **Muebles:** el catálogo tiene más de 50 piezas por categorías, con buscador, y ofrece varios tamaños, como escritorios de 3 × 1 o archivadores de 2 × 1, y cuatro estéticas: clásica, oscura, clara y viva. El modelo 3D se construye para cada tamaño y cada casilla ocupada cuenta para las colisiones y las rutas. Las alfombras se pisan.
 - **Equipo:** la página Equipo lista a toda la plantilla y abre la ficha completa. La pestaña Prompt edita el prompt, guarda versiones y enseña capa a capa lo que recibe el modelo, con sus herramientas y su memoria. En Auditoría, cada traza guarda lo que se envió de verdad. Las reglas de trabajo y de seguridad son fijas. Al contratar, desde Equipo, Organigrama o una sala, puedes ajustar prompt, herramientas y personalidad.
 - **Gestionar:** en Organigrama, los departamentos y la supervisión; en la ficha de cada agente, nombre, jefe, departamento, presupuesto, herramientas, modelo y rutina; en Tareas, reasignar, priorizar, cancelar y reintentar; en Conocimiento, permisos por agente.
@@ -85,7 +92,8 @@ Puedes contratar 646 cargos repartidos en 25 áreas, más los directivos que ya 
 ## Pruebas
 
 ```bash
-cd backend && .venv/Scripts/python -m pytest
+cd backend && .venv/Scripts/python -m pytest           # en serie
+cd backend && .venv/Scripts/python scripts/test_parallel.py  # lo mismo en 5 procesos; TEST_WORKERS lo cambia
 cd frontend && npx vitest run
 cd frontend && npx playwright install chromium         # solo la primera vez
 cd frontend && SHOTS=../docs/img npx playwright test   # con la app en marcha y una base vacía

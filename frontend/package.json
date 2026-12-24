@@ -1,5 +1,6 @@
 {
   "name": "companyagentshq-web",
+  "description": "Interfaz de CompanyAgentsHQ. Proyecto personal, no es un TFG.",
   "private": true,
   "version": "1.0.0",
   "type": "module",

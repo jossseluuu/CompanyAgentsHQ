@@ -2,6 +2,7 @@
 
 > Documento original, extraído del PDF `AgentHQ — Especificación del proyecto`. Las tablas aparecen como texto.
 > Cambios vigentes frente a este texto: [estado de los requisitos](estado-requisitos.md).
+> **CompanyAgentsHQ no es un TFG**, es un proyecto personal: lo que este texto dice sobre el TFG, la memoria, el tutor o la defensa quedó descartado.
 
 
 AgentHQ — Especificación del proyecto

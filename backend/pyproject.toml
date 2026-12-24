@@ -1,7 +1,7 @@
 [project]
 name = "companyagentshq"
 version = "0.1.0"
-description = "Empresa de agentes de IA gestionada desde una oficina isométrica"
+description = "Empresa de agentes de IA gestionada desde una oficina isométrica. Proyecto personal, no es un TFG."
 requires-python = ">=3.12"
 license = { text = "Proprietary" }
 dependencies = [
