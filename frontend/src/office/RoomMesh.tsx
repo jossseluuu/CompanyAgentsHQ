@@ -5,7 +5,10 @@ import { type InstancedMesh, Matrix4 } from "three";
 import type { Room } from "@/api/types";
 import { useOffice } from "@/store/office";
 
+import { compact } from "@/shared/format";
+
 import { Furniture } from "./Furniture";
+import { heatColor } from "./heat";
 import { brickTexture, carpetTexture, tiled, tileTexture, woodTexture } from "./pixelTextures";
 
 const WALL_HEIGHT = 0.9;
@@ -38,6 +41,8 @@ export function RoomMesh({ room, dimmed }: { room: Room; dimmed: boolean }) {
   const [hovered, setHovered] = useState(false);
   const openRoom = useOffice((s) => s.openRoom);
   const selected = useOffice((s) => s.selectedRoomId === room.id || s.editRoomId === room.id);
+  const heat = useOffice((s) => s.heat);
+  const heated = heat ? heatColor(heat[room.id] ?? 0, Math.max(...Object.values(heat), 0)) : null;
   const editing = useOffice((s) => s.editing);
   const pickedFurniture = useOffice((s) => s.editFurnitureId);
   const walls = useMemo(() => wallSegments(room), [room]);
@@ -80,8 +85,9 @@ export function RoomMesh({ room, dimmed }: { room: Room; dimmed: boolean }) {
       >
         <planeGeometry args={[room.width, room.height]} />
         <meshStandardMaterial
-          color={room.color}
-          map={floor}
+          key={heated ? "heat" : "floor"}
+          color={heated ?? room.color}
+          map={heated ? null : floor}
           roughness={0.9}
           emissive={selected || hovered ? "#818cf8" : "#000000"}
           emissiveIntensity={selected ? 0.35 : hovered ? 0.18 : 0}
@@ -125,7 +131,7 @@ export function RoomMesh({ room, dimmed }: { room: Room; dimmed: boolean }) {
       })}
       <Html position={[room.grid_x + 1, 1.7, room.grid_y + 1]} center zIndexRange={[12, 0]} style={{ pointerEvents: "none" }}>
         <div className={`room-sign ${hovered || selected ? "room-sign-active" : ""}`} style={{ borderColor: room.color }}>
-          {room.name}
+          {room.name}{heat && ` · ${compact(heat[room.id] ?? 0)}`}
         </div>
       </Html>
     </group>

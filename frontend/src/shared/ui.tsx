@@ -85,9 +85,22 @@ const TASK_STATUS: Record<string, string> = {
   plan_review: t("Plan por revisar"),
   running: t("En marcha"),
   rejected: t("Rechazado"),
+  waiting_tokens: t("Esperando tokens"),
 };
 
 export const statusLabel = (status: string) => TASK_STATUS[status] ?? status;
+
+const BLOCKED: Record<string, string> = {
+  approval: t("Espera una aprobación"),
+  tokens: t("Esperando tokens"),
+  children: t("Espera a sus subtareas"),
+  agent_paused: t("Su agente está en pausa"),
+  empty_response: t("El modelo respondió vacío"),
+  imported: t("Importada: reanúdala tú"),
+  budget: t("Presupuesto agotado"),
+};
+
+export const blockedLabel = (reason: string) => BLOCKED[reason] ?? reason;
 
 export function Badge({ children }: { children: ReactNode }) {
   return <span className="rounded-full bg-ink-line px-2 py-0.5 text-xs font-medium text-slate-100">{children}</span>;

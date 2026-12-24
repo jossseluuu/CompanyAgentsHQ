@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "@/api/client";
 import type { Task } from "@/api/types";
 import { t } from "@/shared/i18n";
-import { Badge, Button, Empty, ErrorNote, inputClass, statusLabel } from "@/shared/ui";
+import { Badge, blockedLabel, Button, Empty, ErrorNote, inputClass, statusLabel } from "@/shared/ui";
 import { useOffice } from "@/store/office";
 
 const OPEN = new Set(["pending", "in_progress", "blocked", "in_review"]);
@@ -50,7 +50,8 @@ export function TasksPage() {
           <li key={task.id} className="flex flex-wrap items-center gap-2 rounded bg-ink-soft p-3 text-sm">
             <div className="min-w-48 flex-1">
               <p className="font-medium">{task.title}</p>
-              <Badge>{statusLabel(task.status)}</Badge>
+              <Badge>{statusLabel(task.status)}</Badge>{" "}
+              {task.blocked_reason && ["blocked", "in_review"].includes(task.status) && <Badge>{blockedLabel(task.blocked_reason)}</Badge>}
             </div>
             <select
               aria-label={t("Asignar a…")}

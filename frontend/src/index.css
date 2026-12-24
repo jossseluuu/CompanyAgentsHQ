@@ -175,6 +175,29 @@ body {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
+.token-bar {
+  height: 0.28rem;
+  width: 2.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(12 14 28 / 0.8);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+
+.token-bar > span {
+  display: block;
+  height: 100%;
+  background: #818cf8;
+}
+
+.token-bar[data-level="low"] > span {
+  background: #fbb315;
+}
+
+.token-bar[data-level="out"] > span {
+  background: #ef4444;
+}
+
 .speech-bubble {
   position: relative;
   width: 11rem;

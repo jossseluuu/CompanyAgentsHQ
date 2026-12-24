@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-import type { Agent, Room, RoomModule, Snapshot } from "@/api/types";
+import type { Agent, Approval, Room, RoomModule, Snapshot } from "@/api/types";
 import { AgentProfile } from "@/features/agent-profile/AgentProfile";
+import { ApprovalCard } from "@/features/approvals/ApprovalCard";
+import { ApprovalToast } from "@/features/approvals/ApprovalToast";
 import { ApprovalsPage } from "@/features/approvals/ApprovalsPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { LoginPage, OnboardingPage } from "@/features/auth/AuthPages";
@@ -16,8 +18,10 @@ import { OrgChartPage } from "@/features/org-chart/OrgChartPage";
 import { RoomPanel } from "@/features/room/RoomPanel";
 import { SearchDialog } from "@/features/search/SearchDialog";
 import { SettingsPage } from "@/features/settings/SettingsPage";
+import { UsagePage } from "@/features/usage/UsagePage";
 import { MODULE_PANELS } from "@/modules/registry";
 import { FlatMap } from "@/office/FlatMap";
+import { HeatLayer } from "@/office/HeatLayer";
 import { useOffice } from "@/store/office";
 
 const agent = { id: "a1", name: "Gloria", role: "cfo", status: "resting", tools: ["read_file"], home_room_id: "r1", pause_reason: "",
@@ -40,6 +44,13 @@ const profile = {
   audit: { traces: [{ id: "tr", step: 0, kind: "task", model: "fake", prompt_version: 1, input_tokens: 1, output_tokens: 1, cost_eur: 0, output: "Salida", tool_calls: [{ name: "x", input: {} }], rag_chunk_ids: ["c"], latency_ms: 3 }], anomalies: [{ id: "an", rule: "bucle", severity: "high", status: "open" }] },
 };
 
+const spent = { tokens: 1500, input: 1000, output: 500, calls: 3, cost_eur: 0, seconds: 90 };
+const usage = { period: "week", totals: spent, by_agent: [{ key: "a1", name: "Gloria", ...spent }], by_room: [{ key: "r1", name: "Finanzas", ...spent }],
+  by_goal: [{ key: "g1", name: "Objetivo", ...spent }], by_day: [{ key: "2026-01-01", name: "", ...spent }], by_department: [{ key: "d1", tokens: 1500 }] };
+const limits = [{ id: "l1", scope: "agent", scope_id: "a1", period: "day", max_tokens: 1000, used: 900, name: "Gloria" }];
+const extension = { id: "ex", action_type: "extend_tokens", status: "pending", task_id: null, requester_name: "Gloria", requester_agent_id: "a1", approver_agent_id: null, comment: "",
+  payload: { limit_id: "l1", scope: "agent", period: "day", name: "Gloria", max_tokens: 1000, used: 900, needed: 800, suggested: 2000 }, details: {} };
+
 function respond(url: string): unknown {
   if (url.includes("/access")) return [{ agent_id: "a1", name: "Gloria", home: false, custom: false, can_enter: true, can_use_tools: true }];
   if (url.includes("/tools/catalog")) return [{ name: "read_file", description: "Lee un fichero", input_schema: {}, sensitive: false, core: false, modules: ["Archivador"] }, { name: "delete_file", description: "Borra", input_schema: {}, sensitive: true, core: false, modules: [] }];
@@ -52,7 +63,9 @@ function respond(url: string): unknown {
   if (url.includes("/prompt-versions")) return [{ version: 1, note: "n", system_prompt: "Otro" }];
   if (url.includes("/messages")) return [{ id: "1", role: "agent", content: "Hola", citations: [{ n: 1, document: "doc.md", page: 2 }] }];
   if (url.includes("/finance/dashboard")) return { income_eur: 1, expense_eur: 2, ai_eur: 3, forecast_eur: 4, monthly_limit_eur: 5, ai_by_day: [{ day: "d", cost_eur: 1 }], ai_by_agent: [{ agent_id: "a1", name: "Gloria", cost_eur: 1 }], budget_vs_real: [{ category: "IA", budget_eur: 1, real_eur: 2 }] };
-  if (url.includes("/status-bar")) return { company: "Acme", status: "active", spend_today_eur: 1, daily_limit_eur: 2, pending_approvals: 1, open_anomalies: 1 };
+  if (url.includes("/token-limits")) return limits;
+  if (url.includes("/usage")) return usage;
+  if (url.includes("/status-bar")) return { company: "Acme", status: "active", spend_today_eur: 1, daily_limit_eur: 2, pending_approvals: 1, open_anomalies: 1, tokens_today: 1500, tokens_limit: 2000 };
   if (url.includes("/company/ai")) return { settings: {}, llm_provider: "fake", defaults: { powerful: "p", fast: "f" }, active_embeddings: "hash:v1", ollama_models: ["llama"], downloaded_models: ["bge"], embedding_providers: ["hash"] };
   if (url.endsWith("/company")) return snapshot;
   if (url.includes("/approvals")) return [{ id: "ap", action_type: "delete_file", status: "pending", payload: { input: { a: 1 } }, task_id: "t1", requester_name: "Gloria", approver_agent_id: null, comment: "" }];
@@ -83,6 +96,12 @@ function wrap(children: ReactNode, path = "/") {
       <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+/** Cuerpo de la primera petición de escritura a esa dirección. */
+function sent(url: string): unknown {
+  const call = vi.mocked(fetch).mock.calls.find(([target, init]) => String(target).includes(url) && init?.method !== "GET");
+  return call && JSON.parse(String(call[1]?.body));
 }
 
 beforeEach(() => {
@@ -118,6 +137,68 @@ describe("pantallas", () => {
     await userEvent.click((await screen.findAllByRole("button", { name: "Ver la traza" }))[0]);
     await userEvent.click(screen.getAllByRole("button", { name: "Aprobar" })[0]);
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/decision"), expect.anything()));
+  });
+
+  it("aprobaciones: ampliar tokens manda la cantidad elegida", async () => {
+    render(wrap(<ApprovalCard item={extension as unknown as Approval} />));
+    expect(screen.getByText(/Ampliar los tokens de Gloria/)).toBeInTheDocument();
+    const field = screen.getByLabelText("Tokens que añades al límite");
+    await userEvent.clear(field);
+    expect(screen.getByRole("button", { name: "Aprobar" })).toBeDisabled();
+    await userEvent.type(field, "5000");
+    await userEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+    await waitFor(() => expect(sent("/decision")).toEqual({ approve: true, comment: "", extra_tokens: 5000 }));
+  });
+
+  it("aprobaciones: enseña el trabajo devuelto y cualquier dato desconocido", () => {
+    const escalated = { ...extension, action_type: "review_escalation", payload: { reason: "Tres rechazos", result: "Texto entregado", raro: 7, calls: ["interno"] } };
+    render(wrap(<ApprovalCard item={escalated as unknown as Approval} />));
+    for (const shown of ["Tres rechazos", "Texto entregado", "raro", "7"]) expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(/interno/)).toBeNull();
+  });
+
+  it("aviso de aprobación: las teclas solo deciden con el foco dentro", async () => {
+    render(wrap(<><input aria-label="otro" /><ApprovalToast /></>));
+    const toast = await screen.findByRole("group", { name: "Aprobación pendiente" });
+    await userEvent.type(screen.getByLabelText("otro"), "ar");
+    expect(sent("/decision")).toBeUndefined();
+    toast.focus();
+    await userEvent.keyboard("r");
+    await waitFor(() => expect(sent("/decision")).toEqual({ approve: false, comment: "" }));
+  });
+
+  it("aviso de aprobación: «Luego» lo aparta sin decidir", async () => {
+    render(wrap(<ApprovalToast />));
+    await userEvent.click(await screen.findByRole("button", { name: "Luego" }));
+    expect(screen.queryByRole("group", { name: "Aprobación pendiente" })).toBeNull();
+    expect(sent("/decision")).toBeUndefined();
+  });
+
+  it("consumo: totales, reparto y límites", async () => {
+    render(wrap(<UsagePage />));
+    expect(await screen.findByText("Llamadas al modelo")).toBeInTheDocument();
+    expect(screen.getAllByText("1.500").length).toBeGreaterThan(3);
+    expect(await screen.findByRole("progressbar", { name: "Gloria" })).toHaveAttribute("aria-valuenow", "90");
+    await userEvent.type(screen.getByLabelText("Toda la empresa, al día"), "8000");
+    await userEvent.click(screen.getAllByRole("button", { name: "Guardar" })[0]);
+    await waitFor(() => expect(sent("/token-limits")).toEqual({ scope: "company", scope_id: null, period: "day", max_tokens: 8000 }));
+  });
+
+  it("mapa de calor: tiñe las salas y se retira al cerrarlo", async () => {
+    const { unmount } = render(wrap(<><FlatMap /><HeatLayer /></>));
+    await waitFor(() => expect(useOffice.getState().heat).toEqual({ r1: 1500 }));
+    unmount();
+    expect(useOffice.getState().heat).toBeNull();
+  });
+
+  it("plan: se edita sin JSON y avisa de lo que impide aprobarlo", async () => {
+    render(wrap(<Routes><Route path="/goals/:id" element={<GoalsPage />} /></Routes>, "/goals/g1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    await userEvent.clear(screen.getByLabelText("Tarea 1"));
+    expect(screen.getByRole("button", { name: "Aprobar plan" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Tarea 1"), "Otra");
+    await userEvent.click(screen.getByRole("button", { name: "Aprobar plan" }));
+    await waitFor(() => expect(sent("/approve-plan")).toEqual({ plan: { summary: "Plan", tasks: [{ role: "cfo", title: "Otra", instructions: "I" }] } }));
   });
 
   it("auditoría: verifica y resuelve", async () => {

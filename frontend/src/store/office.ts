@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { api } from "@/api/client";
-import type { Agent, AgentStatus, Snapshot } from "@/api/types";
+import type { Agent, AgentStatus, Snapshot, TokenLimit } from "@/api/types";
 import { type Tile, type Walk } from "@/office/pathAnimator";
 import { roomAt, type Box } from "@/office/planRules";
 
@@ -28,6 +28,10 @@ interface OfficeState {
   bubbles: Record<string, Bubble>;
   flagged: Record<string, boolean>;
   streams: Record<string, string>;
+  /** Tope diario de cada agente que lo tenga: lo pinta su avatar. */
+  agentTokens: Record<string, { used: number; max: number }>;
+  /** Tokens por sala mientras se ve el mapa de calor. */
+  heat: Record<string, number> | null;
   connected: boolean;
   paused: boolean;
   selectedRoomId: string | null;
@@ -55,6 +59,8 @@ interface OfficeState {
   editPick: (furnitureId: string | null) => void;
   placeFurniture: (x: number, y: number) => Promise<void>;
   setSnapshot: (snapshot: Snapshot) => void;
+  setTokenLimits: (limits: TokenLimit[]) => void;
+  setHeat: (heat: Record<string, number> | null) => void;
   setConnected: (connected: boolean) => void;
   applyEvent: (type: string, data: any, ts: number) => void;
   openRoom: (roomId: string | null, tab?: string | null) => void;
@@ -74,6 +80,8 @@ export const useOffice = create<OfficeState>((set, get) => ({
   bubbles: {},
   flagged: {},
   streams: {},
+  agentTokens: {},
+  heat: null,
   connected: false,
   paused: false,
   selectedRoomId: null,
@@ -123,6 +131,13 @@ export const useOffice = create<OfficeState>((set, get) => ({
       agents: Object.fromEntries(snapshot.agents.map((a) => [a.id, a])),
       paused: snapshot.status === "paused",
     }),
+  setTokenLimits: (limits) =>
+    set({
+      agentTokens: Object.fromEntries(
+        limits.filter((l) => l.scope === "agent" && l.period === "day").map((l) => [l.scope_id, { used: l.used, max: l.max_tokens }]),
+      ),
+    }),
+  setHeat: (heat) => set({ heat }),
   setConnected: (connected) => set({ connected }),
   openRoom: (selectedRoomId, tab = null) => set({ selectedRoomId, selectedTab: tab, profileAgentId: null }),
   openAgent: (profileAgentId, tab = "profile") => set({ profileAgentId, profileTab: tab, selectedRoomId: null }),

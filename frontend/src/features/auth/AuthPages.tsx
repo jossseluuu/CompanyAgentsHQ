@@ -88,6 +88,7 @@ export function OnboardingPage() {
       <Field label={t("Plantilla")}>
         <select className={inputClass} value={form.template} onChange={(e) => setForm({ ...form, template: e.target.value })}>
           <option value="default">{t("8 salas y 8 agentes")}</option>
+          <option value="pequena">{t("Pequeña: 5 salas y 4 agentes (para equipos modestos)")}</option>
           <option value="">{t("Empresa vacía")}</option>
         </select>
       </Field>

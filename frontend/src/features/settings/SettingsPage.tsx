@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { api } from "@/api/client";
 import type { Snapshot } from "@/api/types";
+import { TokenLimitField } from "@/features/usage/TokenLimitField";
 import { language, type Language, setLanguage, t } from "@/shared/i18n";
 import { currentTheme, setTheme, type Theme } from "@/shared/theme";
 import { Badge, Button, ErrorNote, Field, inputClass } from "@/shared/ui";
@@ -59,6 +60,17 @@ function CompanyForm({ company }: { company: Snapshot }) {
       <Button type="submit" tone="primary">{t("Guardar")}</Button>
       {saved && <span role="status" className="ml-2 text-sm">{t("Guardado")}</span>}
     </form>
+  );
+}
+
+function TokenLimits() {
+  return (
+    <section className="space-y-2">
+      <h2 className="font-semibold">{t("Límites de tokens")}</h2>
+      <p className="text-sm text-slate-300">{t("Con modelos locales el gasto no es dinero, sino tiempo de tu equipo: aquí se le pone tope.")}</p>
+      <TokenLimitField scope="company" period="day" label={t("Toda la empresa, al día")} />
+      <TokenLimitField scope="company" period="month" label={t("Toda la empresa, al mes")} />
+    </section>
   );
 }
 
@@ -223,6 +235,7 @@ export function SettingsPage() {
     <div className="page max-w-2xl">
       <h1 className="page-title">{t("Ajustes")}</h1>
       {data && <CompanyForm key={data.id} company={data} />}
+      <TokenLimits />
       <AiForm />
       <Preferences />
       <Backup />

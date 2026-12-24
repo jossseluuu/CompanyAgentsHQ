@@ -2,7 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/client";
-import type { Anomaly, Citation, Message, Task, Trace } from "@/api/types";
+import type { Anomaly, Approval, Citation, Message, Task, Trace } from "@/api/types";
+import { ApprovalCard } from "@/features/approvals/ApprovalCard";
+import { RankBars } from "@/features/usage/charts";
+import { TokenLimitField } from "@/features/usage/TokenLimitField";
+import { count } from "@/shared/format";
 import { STATUS } from "@/office/status";
 import type { Tile } from "@/office/pathAnimator";
 import { ToolPicker } from "@/features/team/ToolPicker";
@@ -34,7 +38,7 @@ interface Profile {
   knowledge: { base_id: string; name: string; scope: string; can_read: boolean; can_write: boolean }[];
   work: { current: Task | null; queue: Task[]; finished: Task[] };
   performance: { completed: number; failed: number; accepted_first_pct: number | null; avg_seconds: number | null; avg_steps: number | null };
-  cost: { by_day: { day: string; cost_eur: number }[]; by_task: { task_id: string; cost_eur: number; tokens: number }[]; tokens: { input: number; output: number }; today_eur: number; budget_eur: number };
+  cost: { by_day: { day: string; cost_eur: number }[]; by_task: { task_id: string; title?: string; cost_eur: number; tokens: number }[]; tokens: { input: number; output: number }; today_eur: number; budget_eur: number };
   memory: { id: string; summary: string }[];
   audit: { traces: Trace[]; anomalies: Anomaly[] };
 }
@@ -97,6 +101,7 @@ function ProfileTab({ data, refresh }: { data: Profile; refresh: () => void }) {
       <Field label={t("Presupuesto diario (€)")}>
         <input type="number" step="0.1" min="0" className={inputClass} defaultValue={agent.daily_budget_eur} onBlur={(e) => update({ daily_budget_eur: e.target.value })} />
       </Field>
+      <TokenLimitField scope="agent" scopeId={agent.id} period="day" label={t("Límite de tokens al día")} />
       <Field label={t("Modelo (fast, powerful o proveedor:modelo)")}>
         <input list="agent-models" className={inputClass} defaultValue={agent.model} onBlur={(e) => update({ model: e.target.value })} />
       </Field>
@@ -218,6 +223,14 @@ function TraceView({ agentId, trace }: { agentId: string; trace: Trace }) {
   );
 }
 
+/** Lo que este agente espera del dueño: se decide aquí mismo, al hacer clic en su avatar. */
+function PendingApprovals({ agentId }: { agentId: string }) {
+  const { data } = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.get<Approval[]>("/approvals?status=pending") });
+  const mine = (Array.isArray(data) ? data : []).filter((a) => a.requester_agent_id === agentId);
+  if (!mine.length) return null;
+  return <div className="max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-b border-ink-line p-2">{mine.map((item) => <ApprovalCard key={item.id} item={item} />)}</div>;
+}
+
 export function AgentProfile({ agentId }: { agentId: string }) {
   const client = useQueryClient();
   const tab = useOffice((s) => s.profileTab);
@@ -261,6 +274,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
           <Button tone="danger" onClick={fire}>{t("Despedir")}</Button>
         </div>
       </header>
+      <PendingApprovals agentId={agentId} />
       <Tabs tabs={TABS} active={tab} onChange={(key) => openAgent(agentId, key)} />
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {tab === "chat" && <ChatTab agentId={agentId} />}
@@ -312,9 +326,9 @@ export function AgentProfile({ agentId }: { agentId: string }) {
         )}
         {data && tab === "cost" && (
           <div className="space-y-3 text-sm">
-            <p>{t("Hoy:")} {data.cost.today_eur.toFixed(4)} {t("€ de")} {data.cost.budget_eur.toFixed(2)} € · {data.cost.tokens.input + data.cost.tokens.output} {t("tokens")}</p>
+            <p>{t("Hoy:")} {data.cost.today_eur.toFixed(4)} {t("€ de")} {data.cost.budget_eur.toFixed(2)} € · {count(data.cost.tokens.input + data.cost.tokens.output)} {t("tokens")}</p>
             <BarChart title={t("Gasto por día")} rows={data.cost.by_day.map((d) => ({ label: d.day, value: d.cost_eur }))} />
-            <BarChart title={t("Gasto por tarea")} rows={data.cost.by_task.map((t) => ({ label: t.task_id.slice(0, 8), value: t.cost_eur }))} />
+            <RankBars title={t("Tokens por tarea")} rows={data.cost.by_task.map((task) => ({ key: task.task_id, name: task.title ?? task.task_id.slice(0, 8), tokens: task.tokens }))} />
           </div>
         )}
         {data && tab === "memory" && (

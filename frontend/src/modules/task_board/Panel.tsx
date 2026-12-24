@@ -4,7 +4,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "@/api/client";
 import type { Task } from "@/api/types";
 import type { ModuleProps } from "@/modules/registry";
-import { Badge, Button, ErrorNote, Field, inputClass, statusLabel } from "@/shared/ui";
+import { Badge, blockedLabel, Button, ErrorNote, Field, inputClass, statusLabel } from "@/shared/ui";
 import { useOffice } from "@/store/office";
 import { t } from "@/shared/i18n";
 
@@ -98,7 +98,7 @@ export function TaskBoard({ room }: ModuleProps) {
                   {agents[task.assigned_agent_id ?? ""]?.name ?? t("Sin asignar")}
                   {task.priority === 1 && <Badge>{t("Alta")}</Badge>}
                   {task.recurrence && <Badge>↻ {REPEAT[task.recurrence] ?? task.recurrence}</Badge>}
-                  {task.blocked_reason && column === "blocked" && <Badge>{task.blocked_reason}</Badge>}
+                  {task.blocked_reason && column === "blocked" && <Badge>{blockedLabel(task.blocked_reason)}</Badge>}
                   {column === "failed" && <Button onClick={() => act(task.id, "retry")}>{t("Reintentar")}</Button>}
                   {["pending", "in_progress", "blocked"].includes(column) && <Button onClick={() => act(task.id, "cancel")}>{t("Cancelar")}</Button>}
                 </p>

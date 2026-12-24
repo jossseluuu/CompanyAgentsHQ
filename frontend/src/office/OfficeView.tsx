@@ -9,6 +9,7 @@ import { Button, ErrorNote, inputClass } from "@/shared/ui";
 import { useOffice } from "@/store/office";
 
 import { FlatMap, hasWebGL } from "./FlatMap";
+import { HeatLayer } from "./HeatLayer";
 import { OfficeEditor } from "./OfficeEditor";
 import { OfficeScene, type ScreenToGrid } from "./OfficeScene";
 import { PlanEditor } from "./PlanEditor";
@@ -26,6 +27,7 @@ export function OfficeView() {
   const editing = useOffice((s) => s.editing);
   const editView = useOffice((s) => s.editView);
   const picker = useRef<ScreenToGrid | null>(null);
+  const [heat, setHeat] = useState(false);
   const [dropError, setDropError] = useState<unknown>(null);
   const queryClient = useQueryClient();
   const webgl = useMemo(hasWebGL, []);
@@ -112,6 +114,10 @@ export function OfficeView() {
             <input type="checkbox" checked={problems} onChange={(e) => setProblemsOnly(e.target.checked)} />
             {t("Solo con problemas")}
           </label>
+          <label className="flex items-center gap-1 text-slate-300">
+            <input type="checkbox" checked={heat} onChange={(e) => setHeat(e.target.checked)} />
+            {t("Mapa de calor de tokens")}
+          </label>
         </section>
       </nav>
       <div
@@ -125,6 +131,7 @@ export function OfficeView() {
             <FlatMap />
           </div>
         )}
+        {heat && !editing && <HeatLayer />}
         {dropError ? (
           <div className="absolute left-3 top-3">
             <ErrorNote error={dropError} />

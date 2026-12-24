@@ -121,6 +121,8 @@ export interface StatusBar {
   status: string;
   spend_today_eur: number;
   daily_limit_eur: number;
+  tokens_today: number;
+  tokens_limit: number | null;
   simulated: boolean;
   pending_approvals: number;
   open_anomalies: number;
@@ -152,6 +154,37 @@ export interface Goal {
   status: string;
   plan: { summary: string; tasks: { role: string; title: string; instructions: string }[] } | null;
   tasks?: Task[];
+}
+
+export interface UsageRow {
+  key: string;
+  name: string;
+  tokens: number;
+  input: number;
+  output: number;
+  calls: number;
+  cost_eur: number;
+  seconds: number;
+}
+
+export interface Usage {
+  period: "day" | "week" | "month" | "all";
+  totals: Omit<UsageRow, "key" | "name">;
+  by_agent: UsageRow[];
+  by_room: UsageRow[];
+  by_goal: UsageRow[];
+  by_day: UsageRow[];
+  by_department: { key: string; tokens: number }[];
+}
+
+export interface TokenLimit {
+  id: string;
+  scope: "company" | "agent" | "goal";
+  scope_id: string;
+  period: "day" | "month" | "total";
+  max_tokens: number;
+  used: number;
+  name: string;
 }
 
 export interface FileRow {
@@ -187,9 +220,11 @@ export interface Approval {
   action_type: string;
   status: string;
   payload: Record<string, any>;
+  details?: { task_title?: string | null; file_name?: string | null };
   comment: string;
   task_id: string | null;
   requester_name: string;
+  requester_agent_id?: string | null;
   approver_agent_id: string | null;
   created_at: string;
 }

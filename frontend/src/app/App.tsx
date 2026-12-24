@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Building2, ListChecks, type LucideIcon, Network, ScrollText, Settings, ShieldCheck, Target, Users } from "lucide-react";
+import { BookOpen, Building2, Gauge, ListChecks, type LucideIcon, Network, ScrollText, Settings, ShieldCheck, Target, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { api, setCsrf } from "@/api/client";
-import type { Snapshot, StatusBar } from "@/api/types";
+import type { Snapshot, StatusBar, TokenLimit } from "@/api/types";
 import { EventSocket, type ServerEvent } from "@/api/ws";
 import { AgentProfile } from "@/features/agent-profile/AgentProfile";
+import { ApprovalToast } from "@/features/approvals/ApprovalToast";
 import { ApprovalsPage } from "@/features/approvals/ApprovalsPage";
 import { AuditPage } from "@/features/audit/AuditPage";
 import { GoalsPage } from "@/features/goals/GoalsPage";
@@ -18,7 +19,9 @@ import { SearchDialog } from "@/features/search/SearchDialog";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { TasksPage } from "@/features/tasks/TasksPage";
 import { TeamPage } from "@/features/team/TeamPage";
+import { UsagePage } from "@/features/usage/UsagePage";
 import { OfficeView } from "@/office/OfficeView";
+import { count, share } from "@/shared/format";
 import { Button } from "@/shared/ui";
 import { useOffice } from "@/store/office";
 import { t } from "@/shared/i18n";
@@ -31,7 +34,8 @@ const INVALIDATIONS: Record<string, string[][]> = {
   "file.deleted": [["files"]],
   "approval.created": [["approvals"], ["status-bar"], ["notifications"]],
   "approval.decided": [["approvals"], ["status-bar"]],
-  "cost.updated": [["status-bar"], ["finance"]],
+  "cost.updated": [["status-bar"], ["finance"], ["usage"], ["token-limits"]],
+  "tokens.limits": [["status-bar"], ["token-limits"], ["approvals"]],
   "audit.anomaly": [["anomalies"], ["status-bar"], ["notifications"]],
   "knowledge.indexed": [["kb-documents"], ["knowledge-bases"]],
   "module.updated": [["room"], ["finance"], ["snapshot"]],
@@ -51,11 +55,16 @@ function Shell() {
   const openProfile = useOffice((s) => s.profileAgentId);
   const { pathname } = useLocation();
   const snapshot = useQuery({ queryKey: ["snapshot"], queryFn: () => api.get<Snapshot>("/company") });
+  const limits = useQuery({ queryKey: ["token-limits"], queryFn: () => api.get<TokenLimit[]>("/token-limits") });
   const bar = useQuery({ queryKey: ["status-bar"], queryFn: () => api.get<StatusBar>("/company/status-bar") });
 
   useEffect(() => {
     if (snapshot.data) useOffice.getState().setSnapshot(snapshot.data);
   }, [snapshot.data]);
+
+  useEffect(() => {
+    if (limits.data) useOffice.getState().setTokenLimits(limits.data);
+  }, [limits.data]);
 
   useEffect(() => {
     const socket = new EventSocket((event: ServerEvent) => {
@@ -88,6 +97,7 @@ function Shell() {
     ["/goals", t("Objetivos"), Target],
     ["/tasks", t("Tareas"), ListChecks],
     ["/approvals", t("Aprobaciones"), ShieldCheck],
+    ["/usage", t("Consumo"), Gauge],
     ["/audit", t("Auditoría"), ScrollText],
     ["/team", t("Equipo"), Users],
     ["/org", t("Organigrama"), Network],
@@ -134,6 +144,14 @@ function Shell() {
             </span>
             <div className="meter mt-1"><span style={{ width: `${spent}%` }} /></div>
           </div>
+          <button className="rounded px-1 text-left tabular-nums hover:bg-ink-line" data-testid="tokens" title={t("Ver todo el consumo")} onClick={() => navigate("/usage")}>
+            <span className="text-xs text-slate-300">
+              {t("Tokens hoy")}: {count(data?.tokens_today ?? 0)}{data?.tokens_limit != null && ` / ${count(data.tokens_limit)}`}
+            </span>
+            {data?.tokens_limit != null && (
+              <span className="meter mt-1 block"><span style={{ width: `${Math.min(share(data.tokens_today, data.tokens_limit), 100)}%` }} /></span>
+            )}
+          </button>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button className="rounded px-2 py-1 text-slate-200 hover:bg-ink-line" onClick={() => navigate("/approvals")}>
               {t("Aprobaciones:")} <strong>{data?.pending_approvals ?? 0}</strong>
@@ -155,6 +173,8 @@ function Shell() {
           <Route path="/goals/:id" element={<GoalsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/usage" element={<UsagePage />} />
+          <Route path="/finance" element={<Navigate to="/usage" />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/org" element={<OrgChartPage />} />
@@ -168,6 +188,7 @@ function Shell() {
           <AgentProfile agentId={openProfile} />
         </div>
       )}
+      {pathname !== "/approvals" && <ApprovalToast />}
       {searching && <SearchDialog onClose={() => setSearching(false)} />}
       </div>
     </div>

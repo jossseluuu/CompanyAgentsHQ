@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import type { Group } from "three";
 
 import type { Agent } from "@/api/types";
+import { share } from "@/shared/format";
 import { useOffice } from "@/store/office";
 
 import { poseAt } from "./pathAnimator";
@@ -39,6 +40,8 @@ export function AgentAvatar({ agent, color }: { agent: Agent; color: string }) {
       (s.problemsOnly && !PROBLEMS.has(agent.status) && !s.flagged[agent.id]) ||
       (s.highlightDepartment !== null && s.highlightDepartment !== agent.department_id),
   );
+  const budget = useOffice((s) => s.agentTokens[agent.id]);
+  const spent = budget ? share(budget.used, budget.max) : 0;
   const lastClick = useRef(0);
   const phase = useMemo(() => agent.id.charCodeAt(0) + agent.id.charCodeAt(1), [agent.id]);
 
@@ -137,6 +140,11 @@ export function AgentAvatar({ agent, color }: { agent: Agent; color: string }) {
           <div className={`agent-tag ${info.tone}`} title={info.label}>
             <span aria-hidden>{info.icon}</span> {agent.name}
           </div>
+          {budget && (
+            <div className="token-bar" data-level={spent >= 100 ? "out" : spent >= 80 ? "low" : "ok"}>
+              <span style={{ width: `${Math.min(spent, 100)}%` }} />
+            </div>
+          )}
         </div>
       </Html>
     </group>
