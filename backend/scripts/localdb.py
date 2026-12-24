@@ -1,6 +1,8 @@
 """PostgreSQL embebido, tolerante a la recuperación tras un apagado sucio."""
 
+import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -9,6 +11,7 @@ import pgserver
 import psutil
 from pgserver.postgres_server import PostgresServer
 
+BACKEND = Path(__file__).resolve().parents[1]
 RECOVERY_SECONDS = 90
 RETRY_SECONDS = 5
 
@@ -36,3 +39,21 @@ def start(data: Path) -> Any:
             PostgresServer._instances.clear()  # guarda la instancia fallida y el reintento la devolvería sin datos
             print("PostgreSQL se está recuperando de un apagado sucio; espero…", flush=True)
             time.sleep(RETRY_SECONDS)
+
+
+def migrate(database_url: str) -> None:
+    env = {**os.environ, "DATABASE_URL": database_url}
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"], cwd=BACKEND, check=True, env=env
+    )
+
+
+def start_for_tests(backend: Path) -> Any:
+    """Clúster aparte del de la empresa real. Sin fsync: si se corrompe, se borra y se vuelve a crear."""
+    server = start(backend / ".local" / "pgtest")
+    if "off" not in server.psql("show fsync;"):
+        server.psql("alter system set fsync = off;")
+        server.psql("alter system set full_page_writes = off;")
+        server.psql("alter system set synchronous_commit = off;")
+        server.psql("select pg_reload_conf();")
+    return server

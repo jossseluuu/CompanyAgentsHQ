@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -8,7 +9,9 @@ from sqlalchemy import func, select
 from app.core.auth import Owner
 from app.core.config import get_settings
 from app.core.db import session_scope
+from app.core.events import bus
 from app.domains.files.storage import LocalStorage, S3Storage
+from app.domains.runtime import queue
 from app.domains.runtime.queue import JOBS
 from app.main import app
 from app.worker import WorkerSettings
@@ -60,3 +63,14 @@ async def test_local_storage_blocks_path_escape(tmp_path) -> None:  # type: igno
 def test_worker_exposes_every_job() -> None:
     assert {f.__name__ for f in WorkerSettings.functions} == set(JOBS)
     assert {"run_task", "review_task", "plan_goal", "chat_reply", "index_document"} <= set(JOBS)
+
+
+async def test_drain_ends_when_the_work_had_already_finished() -> None:
+    """Con todo terminado, `gather` no cede el turno: sin una pausa, `drain` giraba para siempre."""
+    for pending, drain in ((bus._background, bus.drain), (queue._running, queue.drain)):
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        pending.add(future)  # type: ignore[arg-type]
+        future.add_done_callback(pending.discard)  # type: ignore[arg-type]
+        future.set_result(None)
+        await drain()
+        assert not pending

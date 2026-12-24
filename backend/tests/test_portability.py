@@ -122,6 +122,28 @@ async def test_company_is_deleted_with_all_its_data(api, tmp_path) -> None:  # t
     assert (await api.get("/audit/verify"))["valid"] is True
 
 
+async def test_the_pulse_skips_a_company_being_deleted(api) -> None:  # type: ignore[no-untyped-def]
+    """El pulso y el borrado se cruzaban en un interbloqueo; ahora uno cede sin tocar nada."""
+    import sqlalchemy as sa
+
+    from app.core.db import hold, session_scope
+    from app.domains.runtime import service as runtime_service
+
+    old = sa.text("update agents set status = 'idle', idle_since = now() - interval '1 day'")
+    resting = sa.text("select count(*) from agents where status = 'resting'")
+    async with session_scope() as db:
+        await db.execute(old)
+        company = (await db.execute(sa.text("select id from companies"))).scalar_one()
+    async with session_scope() as deleting:
+        await hold(deleting, f"pulse:{company}")
+        await runtime_service.tick_all()
+        assert await deleting.scalar(resting) == 0
+    await runtime_service.tick_all()
+    await settle()
+    async with session_scope() as db:
+        assert await db.scalar(resting) > 0
+
+
 async def test_audit_stays_protected_outside_a_company_deletion(api) -> None:  # type: ignore[no-untyped-def]
     import sqlalchemy as sa
 

@@ -107,6 +107,7 @@ class EventBus:
         """Espera a los manejadores en curso; lo usan los tests."""
         while self._background:
             await asyncio.gather(*list(self._background), return_exceptions=True)
+            await asyncio.sleep(0)  # si ya habían acabado, gather no cede el turno y nunca se quitarían de la lista
 
 
 bus = EventBus()

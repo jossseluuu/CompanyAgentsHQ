@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends
-from sqlalchemy import DateTime
+from sqlalchemy import DateTime, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -94,3 +94,11 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 # scope="function": el commit ocurre antes de responder; si no, un cliente rápido no ve lo que acaba de escribir.
 Db = Annotated[AsyncSession, Depends(get_db, scope="function")]
+
+
+async def hold(db: AsyncSession, key: str, wait: bool = True) -> bool:
+    """Turno exclusivo hasta el final de la transacción; con `wait=False` dice si lo consiguió sin esperar."""
+    if wait:
+        await db.execute(text("select pg_advisory_xact_lock(hashtext(:k))"), {"k": key})
+        return True
+    return bool(await db.scalar(text("select pg_try_advisory_xact_lock(hashtext(:k))"), {"k": key}))

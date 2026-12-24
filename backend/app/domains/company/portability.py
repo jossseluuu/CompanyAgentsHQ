@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.db import Base, utcnow
+from app.core.db import Base, hold, utcnow
 from app.core.errors import AppError
 from app.domains.audit import service as audit_service
 from app.domains.files import service as files_service
@@ -24,6 +24,7 @@ from app.domains.runtime import service as runtime_service
 FORMAT = 1
 # La cuenta y sus avisos no viajan con la empresa; los vectores se regeneran con los embeddings del destino.
 SKIPPED = {"owners", "auth_sessions", "notifications", "realtime_events", "embedding_cache", "kb_chunks"}
+ADDED_LATER = {"token_limits"}  # una copia anterior a estas tablas sigue siendo válida
 INTERRUPTED = {"in_progress", "in_review"}
 
 
@@ -52,6 +53,7 @@ async def _scoped_rows(db: AsyncSession, company_id: uuid.UUID) -> dict[str, lis
 
 async def delete_company(db: AsyncSession, company_id: uuid.UUID, owner_id: uuid.UUID) -> list[str]:
     """Elimina todo lo de la empresa y devuelve las claves de sus ficheros; la cuenta del dueño se conserva."""
+    await hold(db, f"pulse:{company_id}")  # espera al pulso en curso, que si no se cruzaría con el borrado
     await db.execute(text("select set_config('app.purge_company', :id, true)"), {"id": str(company_id)})
     await db.flush()
     scoped = await _scoped_rows(db, company_id)
@@ -118,7 +120,13 @@ def _open(data: bytes) -> tuple[zipfile.ZipFile, dict[str, list[dict[str, Any]]]
         manifest = json.loads(archive.read("manifest.json"))
         if manifest.get("format") != FORMAT:
             raise invalid
-        return archive, {t.name: json.loads(archive.read(f"data/{t.name}.json")) for t in _tables()}
+        present = set(archive.namelist())
+        missing = {t.name for t in _tables() if f"data/{t.name}.json" not in present}
+        if missing - ADDED_LATER:
+            raise invalid
+        return archive, {
+            t.name: [] if t.name in missing else json.loads(archive.read(f"data/{t.name}.json")) for t in _tables()
+        }
     except (zipfile.BadZipFile, KeyError, ValueError) as exc:
         raise invalid from exc
 

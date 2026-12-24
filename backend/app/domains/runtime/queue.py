@@ -76,3 +76,4 @@ async def drain() -> None:
     """Espera a que la cola en proceso se vacíe; lo usan los tests y la demo."""
     while _running:
         await asyncio.gather(*list(_running), return_exceptions=True)
+        await asyncio.sleep(0)  # si ya habían acabado, gather no cede el turno y nunca se quitarían de la lista

@@ -1,20 +1,19 @@
 import os
-import subprocess
-import sys
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
-from scripts.localdb import start
+from scripts.localdb import migrate, start_for_tests
 
 BACKEND = Path(__file__).resolve().parents[1]
-_server = start(BACKEND / ".local" / "pgdata")
+DATABASE = os.environ.get("TEST_DATABASE", "cahq_test")  # cada proceso en paralelo usa la suya
+_server = start_for_tests(BACKEND)
 _port = _server.get_uri().rsplit(":", 1)[1].split("/")[0]
 os.environ.update(
     APP_ENV="test",
-    DATABASE_URL=f"postgresql+asyncpg://postgres:@127.0.0.1:{_port}/cahq_test",
+    DATABASE_URL=f"postgresql+asyncpg://postgres:@127.0.0.1:{_port}/{DATABASE}",
     QUEUE_BACKEND="inline",
     BUS_BACKEND="memory",
     STORAGE_BACKEND="local",
@@ -39,21 +38,23 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture(scope="session", autouse=True)
 def migrated() -> None:
-    _server.psql("drop database if exists cahq_test with (force);")
-    _server.psql("create database cahq_test;")
-    env = {**os.environ}
-    subprocess.run(
-        [sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"], cwd=BACKEND, check=True, env=env
-    )
+    _server.psql(f"drop database if exists {DATABASE} with (force);")
+    template = os.environ.get("TEST_TEMPLATE")  # test_parallel.py migra una vez y cada proceso copia el resultado
+    if template:
+        _server.psql(f"create database {DATABASE} template {template};")
+    else:
+        _server.psql(f"create database {DATABASE};")
+        migrate(os.environ["DATABASE_URL"])
     runtime_service.register()
 
 
 @pytest.fixture(autouse=True)
 async def clean() -> AsyncIterator[None]:
-    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    # DELETE y no TRUNCATE: truncar crea un fichero nuevo por tabla e índice, y en Windows son segundos por prueba.
+    wipe = "; ".join(f'delete from "{t.name}"' for t in Base.metadata.sorted_tables)
     async with get_engine().begin() as conn:
         await conn.execute(text("set session_replication_role = replica"))
-        await conn.execute(text(f"truncate {tables} cascade"))
+        await conn.execute(text(f"do $$ begin {wipe}; end $$"))
         await conn.execute(text("set session_replication_role = origin"))
     fake.forced.clear()
     fake.requests.clear()
